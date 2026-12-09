@@ -5,7 +5,7 @@ HERE=$(cd -- "$(dirname -- "$0")" && pwd)
 WORK=${WORK_DIR:-$HERE/work}; OUT=${OUT_DIR:-$HERE/output}; MODE=${MODE:-discover}; CONFIG_MODE=${CONFIG_MODE:-native}; JOBS=${JOBS:-$(nproc)}
 mkdir -p "$WORK" "$OUT"; WORK=$(realpath "$WORK"); OUT=$(realpath "$OUT"); REF=$HERE/reference
 exec > >(tee "$OUT/build.log") 2>&1
-trap 'echo "FAILED line $LINENO; inspect diagnostics."' ERR
+trap 'rc=$?; printf "FAILED line %s, exit %s: %s\\n" "$LINENO" "$rc" "$BASH_COMMAND" >&2; exit "$rc"' ERR
 [[ $EUID -ne 0 && $(uname -m) == x86_64 ]]
 [[ $MODE =~ ^(discover|prepare|build)$ && $CONFIG_MODE =~ ^(native|reference)$ && $JOBS =~ ^[1-9][0-9]*$ ]]
 [[ ! -e "$WORK/src" && ! -e "$WORK/awg" && ! -e "$OUT/candidate-ipk" ]]
@@ -79,14 +79,10 @@ mapfile -t cc < <(find staging_dir/toolchain-*/bin -maxdepth 1 -name 'aarch64-op
 "${cc[0]%gcc}ld" --version | tee "$OUT/linker.txt"
 grep -Eq 'GNU ld.*2\.42([[:space:]]|$)' "$OUT/linker.txt"
 make -j"$JOBS" target/linux/compile V=s
-mapfile -t kernels < <(find build_dir -type d -name linux-6.6.95)
-[[ ${#kernels[@]} == 1 ]]; K=$(realpath "${kernels[0]}")
-cp "$K/.config" "$OUT/kernel.config"
-cp "$K/.config.set" "$OUT/kernel.config.set"
-cp "$K/.vermagic" "$OUT/kernel.vermagic"
-cp "$K/Module.symvers" "$OUT/Module.symvers"
-[[ ! -f "$K/.config.native-before-reference" ]] || cp "$K/.config.native-before-reference" "$OUT/kernel-native-before-reference.config"
-cp "$K/drivers/net/wireguard/wireguard.ko" "$OUT/reference-build-wireguard.ko"
+# Do not confuse toolchain Linux headers with the compiled target kernel.
+K=$(bash "$HERE/scripts/select-kernel.sh" "$PWD" "$OUT")
+printf 'Target kernel selected: %s\n' "$K"
+printf 'Native OpenWrt ABI: %s\n' "$(cat "$OUT/kernel.vermagic")"
 python3 "$HERE/scripts/audit.py" prepare "$REF" "$K" "$OUT"
 if [[ $MODE == prepare ]]; then exit 0; fi
 # Build baseline package for independent import / vermagic / section comparison.

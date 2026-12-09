@@ -47,6 +47,7 @@ jobs:
           python3 scripts/selftest.py | tee output/selftest.log
           bash scripts/source-selftest.sh | tee output/source-selftest.log
           bash scripts/kconfig-selftest.sh | tee output/kconfig-selftest.log
+          bash scripts/kernel-tree-selftest.sh | tee output/kernel-tree-selftest.log
       - name: Discover or compile
         run: bash build.sh
       - name: Save diagnostic files even on failure
