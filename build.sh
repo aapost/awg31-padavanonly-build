@@ -35,6 +35,7 @@ for d in feeds/*; do
 done
 ./scripts/feeds update -a -i
 ./scripts/feeds install -a
+bash "$HERE/scripts/isolate-kconfig.sh" "$PWD" "$OUT/kconfig-isolation.log"
 mkdir -p package/custom
 for p in kmod-amneziawg amneziawg-tools luci-proto-amneziawg; do
   cp -a "$WORK/awg/$p" package/custom/
@@ -47,11 +48,22 @@ rm -rf tmp
 make prepare-tmpinfo V=s
 python3 "$HERE/scripts/configure.py" "$REF" tmp/.packageinfo "$OUT"
 cp "$OUT/requested.config" .config
+set +e
 make defconfig 2>&1 | tee "$OUT/defconfig.log"
+status=${PIPESTATUS[0]}
+set -e
+[[ ! -f .config ]] || cp .config "$OUT/resolved.config"
+if (( status != 0 )); then echo "make defconfig exited $status"; exit "$status"; fi
 if grep -Ei 'recursive dependency detected|(^|[[:space:]:])error:' "$OUT/defconfig.log"; then echo 'Kconfig error; inspect logs'; exit 1; fi
-cp .config "$OUT/resolved.config"
 grep -q '^CONFIG_TARGET_DEVICE_mediatek_filogic_DEVICE_glinet_gl-mt6000=y$' .config
 for p in kmod-wireguard kmod-amneziawg amneziawg-tools luci-proto-amneziawg; do grep -Eq "^CONFIG_PACKAGE_$p=[ym]$" .config; done
+python3 - "$OUT" <<'PYCONFIG'
+import json, pathlib, re, sys
+p=pathlib.Path(sys.argv[1])
+requested=json.loads((p/'package-selection.json').read_text())['selected']
+resolved=set(re.findall(r'^CONFIG_PACKAGE_(.+)=[ym]$', (p/'resolved.config').read_text(), re.M))
+(p/'resolved-selection.json').write_text(json.dumps({'requested_count':len(requested),'requested_not_selected':sorted(set(requested)-resolved),'resolved_count':len(resolved)},indent=2)+'\\n')
+PYCONFIG
 # Enforce the historical compiler family; if source has different defaults, stop rather than fake it.
 grep -q '^CONFIG_GCC_VERSION="13.3.0"$' .config
 grep -q '^CONFIG_BINUTILS_VERSION="2.42"$' .config
