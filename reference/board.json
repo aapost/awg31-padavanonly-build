@@ -1,0 +1,15 @@
+{
+  "kernel": "6.6.95",
+  "system": "ARMv8 Processor rev 4",
+  "model": "GL.iNet GL-MT6000",
+  "board_name": "glinet,gl-mt6000",
+  "rootfs_type": "squashfs",
+  "release": {
+    "distribution": "ImmortalWrt",
+    "version": "24.10-SNAPSHOT",
+    "revision": "r33397-2806544a5a",
+    "target": "mediatek/filogic",
+    "description": "ImmortalWrt 24.10-SNAPSHOT r33397-2806544a5a",
+    "builddate": "1758214850"
+  }
+}

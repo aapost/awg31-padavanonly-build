@@ -1,0 +1,74 @@
+name: AWG 3.1 - GL-MT6000 kernel 6.6.95
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'discover first; prepare kernel only; build all candidates'
+        type: choice
+        options: [discover, prepare, build]
+        default: discover
+      base_url:
+        description: 'Repository URL (used when base_ref is not auto)'
+        type: string
+        default: 'https://github.com/padavanonly/immortalwrt-mt798x-6.6.git'
+      base_ref:
+        description: 'auto or reviewed commit SHA from base.lock'
+        type: string
+        default: 'auto'
+      config_mode:
+        description: 'native first; reference restores live kernel config experimentally'
+        type: choice
+        options: [native, reference]
+        default: native
+      feed_date:
+        description: 'Optional ISO date for historical feeds; empty uses base commit date'
+        type: string
+        default: ''
+permissions:
+  contents: read
+jobs:
+  awg:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 345
+    env:
+      MODE: ${{ inputs.mode }}
+      BASE_URL: ${{ inputs.base_url }}
+      BASE_REF: ${{ inputs.base_ref }}
+      CONFIG_MODE: ${{ inputs.config_mode }}
+      FEED_DATE: ${{ inputs.feed_date }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Local checks
+        run: |
+          mkdir -p output
+          for f in build.sh scripts/*.sh; do bash -n "$f"; done
+          python3 scripts/selftest.py | tee output/selftest.log
+      - name: Free disk space and install dependencies
+        if: inputs.mode != 'discover'
+        run: |
+          set -o pipefail
+          df -h > output/disk-before.txt
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
+          sudo apt-get clean
+          bash scripts/install-deps.sh 2>&1 | tee output/deps.log
+          df -h > output/disk-after.txt
+      - name: Discover or compile
+        run: bash build.sh
+      - name: Save diagnostic files even on failure
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: AWG31-GL-MT6000-diagnostics
+          path: |
+            output/
+            !output/candidate-ipk/**
+          if-no-files-found: warn
+          retention-days: 14
+      - name: Save candidate packages even if validation fails
+        if: always() && inputs.mode == 'build'
+        uses: actions/upload-artifact@v4
+        with:
+          name: AWG31-GL-MT6000-IPK-UNVERIFIED-do-not-install
+          path: output/candidate-ipk/
+          if-no-files-found: warn
+          retention-days: 14
