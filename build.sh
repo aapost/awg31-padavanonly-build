@@ -13,6 +13,14 @@ source "$HERE/scripts/source.sh"
 select_source
 select_awg
 if [[ $MODE == discover ]]; then echo 'Source candidate found; review base.lock before prepare/build.'; exit 0; fi
+# GitHub runner already has git/curl/python. Only install expensive build deps after source validation.
+if [[ ${CI_INSTALL_DEPS:-0} == 1 ]]; then
+  df -h > "$OUT/disk-before.txt"
+  sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
+  sudo apt-get clean
+  bash "$HERE/scripts/install-deps.sh" 2>&1 | tee "$OUT/deps.log"
+  df -h > "$OUT/disk-after.txt"
+fi
 cd "$WORK/src"
 # Pin feeds to the most recent commit at or before the selected base date (not proven original).
 FEED_DATE=${FEED_DATE:-$(git show -s --format=%cI HEAD)}
