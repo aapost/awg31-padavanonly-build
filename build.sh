@@ -5,6 +5,7 @@ HERE=$(cd -- "$(dirname -- "$0")" && pwd)
 WORK=${WORK_DIR:-$HERE/work}; OUT=${OUT_DIR:-$HERE/output}; MODE=${MODE:-discover}; PHASE=${PHASE:-prepare}; JOBS=${JOBS:-$(nproc)}
 mkdir -p "$WORK" "$OUT"; WORK=$(realpath "$WORK"); OUT=$(realpath "$OUT"); REF=$HERE/reference
 SRC=$WORK/src
+export AWG_KCONFIG_FIX_LOG="$OUT/kconfig-selfselect.log"
 BASE_URL=https://github.com/padavanonly/immortalwrt-mt798x-6.6.git
 BASE_REF=2806544a5a38283c6e778fa0a91e955e27e9987e
 AWG_URL=https://github.com/2Grey/awg-openwrt.git
@@ -49,10 +50,12 @@ resolve_original_config() {
   local status=${PIPESTATUS[0]}
   set -e
   [[ ! -f .config ]] || cp .config "$OUT/resolved.config"
+  [[ ! -f tmp/.config-package.in ]] || cp tmp/.config-package.in "$OUT/resolved-package-kconfig.in"
   if (( status != 0 )) || grep -Eiq 'recursive dependency detected|(^|[[:space:]:])error:' "$OUT/defconfig.log"; then
     # Only the three previously identified, unrelated LuCI recipes may be isolated;
     # only if they were not selected in the actual original build.config.
     if ! grep -qi 'recursive dependency detected' "$OUT/defconfig.log"; then return 1; fi
+    if ! grep -Eq "PACKAGE_luci-app-(homeproxy|ipsec-vpnd|passwall)" "$OUT/defconfig.log"; then echo "Unexpected Kconfig cycle; inspect diagnostics"; return 1; fi
     for p in luci-app-homeproxy luci-app-ipsec-vpnd luci-app-passwall; do
       if grep -Eq "^CONFIG_PACKAGE_$p=[ym]$" "$REF/build.config"; then echo "Refusing to isolate selected original package $p"; return 1; fi
     done
@@ -65,10 +68,12 @@ resolve_original_config() {
     status=${PIPESTATUS[0]}
     set -e
     [[ ! -f .config ]] || cp .config "$OUT/resolved.config"
+  [[ ! -f tmp/.config-package.in ]] || cp tmp/.config-package.in "$OUT/resolved-package-kconfig.in"
     (( status == 0 ))
     if grep -Eiq 'recursive dependency detected|(^|[[:space:]:])error:' "$OUT/defconfig.log"; then echo 'Unresolved Kconfig error'; return 1; fi
   fi
   python3 "$HERE/scripts/original-config.py" "$REF/build.config" .config "$OUT/original-config-audit.json"
+  cp tmp/.config-package.in "$OUT/resolved-package-kconfig.in"
   grep -q '^CONFIG_GCC_VERSION="13.3.0"$' .config
   grep -q '^CONFIG_BINUTILS_VERSION="2.42"$' .config
 }
@@ -121,6 +126,11 @@ if [[ $PHASE == prepare ]]; then
   ./scripts/feeds update -a -i
   ./scripts/feeds install -a
   check_original_recipe
+  # Preserve original metadata script; only filter tautological Kconfig selects.
+  [[ -f scripts/package-metadata.pl && ! -e scripts/package-metadata.awg-original.pl ]]
+  cp -p scripts/package-metadata.pl scripts/package-metadata.awg-original.pl
+  install -m 755 "$HERE/scripts/kconfig-selfselect.pl" scripts/package-metadata.pl
+  sha256sum scripts/package-metadata{,.awg-original}.pl > "$OUT/metadata-generator-SHA256SUMS"
   resolve_original_config
   if [[ $MODE == discover ]]; then
     fetch_candidate_recipes

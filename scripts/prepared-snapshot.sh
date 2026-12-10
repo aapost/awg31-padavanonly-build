@@ -4,7 +4,7 @@ set -Eeuo pipefail
 export LC_ALL=C
 ACTION=${1:?}; SRC=$(realpath "${2:?}")
 KREL=build_dir/target-aarch64_cortex-a53_musl/linux-mediatek_filogic/linux-6.6.95
-paths=(.config feeds.conf "$KREL/.config" "$KREL/.config.set" "$KREL/.vermagic" "$KREL/Module.symvers" "$KREL/drivers/net/wireguard/wireguard.ko")
+paths=(.config feeds.conf scripts/package-metadata.pl scripts/package-metadata.awg-original.pl "$KREL/.config" "$KREL/.config.set" "$KREL/.vermagic" "$KREL/Module.symvers" "$KREL/drivers/net/wireguard/wireguard.ko")
 cd "$SRC"
 case $ACTION in
   write)

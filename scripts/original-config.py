@@ -15,7 +15,7 @@ def compare_config(requested, resolved):
     diff = {k:{'requested':v,'resolved':resolved.get(k,'n')} for k,v in requested.items() if resolved.get(k,'n')!=v}
     kmods = {k:v for k,v in diff.items() if k.startswith('CONFIG_PACKAGE_kmod-') and v['requested'] in ('y','m')}
     kernel = {k:v for k,v in diff.items() if k.startswith('CONFIG_KERNEL_')}
-    required = ('CONFIG_TARGET_mediatek','CONFIG_TARGET_mediatek_filogic','CONFIG_TARGET_mediatek_filogic_DEVICE_glinet_gl-mt6000','CONFIG_PACKAGE_kmod-wireguard','CONFIG_PACKAGE_kmod-amneziawg','CONFIG_PACKAGE_amneziawg-tools','CONFIG_PACKAGE_luci-proto-amneziawg')
+    required = ('CONFIG_TARGET_mediatek','CONFIG_TARGET_mediatek_filogic','CONFIG_TARGET_mediatek_filogic_DEVICE_glinet_gl-mt6000','CONFIG_PACKAGE_kmod-wireguard','CONFIG_PACKAGE_kmod-amneziawg','CONFIG_PACKAGE_amneziawg-tools','CONFIG_PACKAGE_luci-proto-amneziawg','CONFIG_PACKAGE_ndisc6','CONFIG_PACKAGE_rdisc6')
     missing = [k for k in required if resolved.get(k) != 'y']
     return {'explicit_differences':diff,'changed_requested_kmods':kmods,'changed_kernel_options':kernel,'missing_required':missing,'preflight_pass':not(kmods or kernel or missing)}
 

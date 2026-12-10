@@ -4,8 +4,8 @@ HERE=$(cd -- "$(dirname -- "$0")" && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 R=$T/src
 K=$R/build_dir/target-aarch64_cortex-a53_musl/linux-mediatek_filogic/linux-6.6.95
-mkdir -p "$K/drivers/net/wireguard"
-for f in "$R/.config" "$R/feeds.conf" "$K/.config" "$K/.config.set" "$K/.vermagic" "$K/Module.symvers" "$K/drivers/net/wireguard/wireguard.ko"; do printf '%s\n' "$f" > "$f"; done
+mkdir -p "$K/drivers/net/wireguard" "$R/scripts"
+for f in "$R/.config" "$R/feeds.conf" "$R/scripts/package-metadata.pl" "$R/scripts/package-metadata.awg-original.pl" "$K/.config" "$K/.config.set" "$K/.vermagic" "$K/Module.symvers" "$K/drivers/net/wireguard/wireguard.ko"; do printf '%s\n' "$f" > "$f"; done
 bash "$HERE/prepared-snapshot.sh" write "$R"
 bash "$HERE/prepared-snapshot.sh" verify "$R"
 printf 'tampered\n' >> "$K/.config"

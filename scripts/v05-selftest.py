@@ -15,7 +15,7 @@ assert len(feeds)==6 and {x[1] for x in feeds}=={'packages','luci','routing','te
 assert all(re.fullmatch(r'https://github\.com/[\w.-]+/[\w.-]+\.git\^[0-9a-f]{40}',x[2]) for x in feeds)
 assert sum(x['count'] for x in t['modules']['wireguard']['fingerprint']['relocations'].values())==1318
 orig=cfg.parse(ref/'build.config'); assert cfg.compare_config(orig,orig)['preflight_pass']
-for key in ('CONFIG_PACKAGE_kmod-crypto-acompress','CONFIG_KERNEL_DEVMEM','CONFIG_PACKAGE_kmod-amneziawg'):
+for key in ('CONFIG_PACKAGE_kmod-crypto-acompress','CONFIG_KERNEL_DEVMEM','CONFIG_PACKAGE_kmod-amneziawg','CONFIG_PACKAGE_ndisc6','CONFIG_PACKAGE_rdisc6'):
     changed={**orig,key:'n'}; assert not cfg.compare_config(orig,changed)['preflight_pass']
 # Construct a little-endian AArch64 ET_REL fixture with allocated code, a canonical
 # relocation to an undefined symbol, debug data, modinfo and a module structure.

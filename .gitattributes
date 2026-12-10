@@ -9,3 +9,4 @@
 *.control text eol=lf
 *.version text eol=lf
 *SHA256SUMS text eol=lf
+*.pl text eol=lf
