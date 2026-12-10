@@ -1,54 +1,104 @@
-name: AWG 3.1 - GL-MT6000 kernel 6.6.95
+name: AWG 3.1 - GL-MT6000 kernel 6.6.95 v0.5
 on:
   workflow_dispatch:
     inputs:
       mode:
-        description: 'discover first; prepare kernel only; build all candidates'
+        description: 'discover = pinned source and defconfig; prepare = kernel and baseline; build = candidate IPKs'
         type: choice
         options: [discover, prepare, build]
         default: discover
-      base_url:
-        description: 'Repository URL (used when base_ref is not auto)'
+      cache_epoch:
+        description: 'Leave 1; change only to discard the prepared cache'
         type: string
-        default: 'https://github.com/padavanonly/immortalwrt-mt798x-6.6.git'
-      base_ref:
-        description: 'auto or reviewed short/full SHA from base.lock'
-        type: string
-        default: 'auto'
-      config_mode:
-        description: 'native first; reference restores live kernel config experimentally'
-        type: choice
-        options: [native, reference]
-        default: native
-      feed_date:
-        description: 'Optional ISO date for historical feeds; empty uses base commit date'
-        type: string
-        default: ''
+        default: '1'
+      research_build:
+        description: 'Allow candidate compile after a failed prepare gate; NOT permission to install'
+        type: boolean
+        default: false
 permissions:
   contents: read
+concurrency:
+  group: awg31-v05-${{ github.ref }}
+  cancel-in-progress: false
 jobs:
   awg:
     runs-on: ubuntu-24.04
     timeout-minutes: 345
     env:
       MODE: ${{ inputs.mode }}
-      BASE_URL: ${{ inputs.base_url }}
-      BASE_REF: ${{ inputs.base_ref }}
-      CONFIG_MODE: ${{ inputs.config_mode }}
-      FEED_DATE: ${{ inputs.feed_date }}
-      CI_INSTALL_DEPS: "1"
+      RESEARCH_BUILD: ${{ inputs.research_build }}
+      CACHE_EPOCH: ${{ inputs.cache_epoch }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - name: Local checks
         run: |
           mkdir -p output
           for f in build.sh scripts/*.sh; do bash -n "$f"; done
           set -o pipefail
+          (cd reference; sha256sum -c original-SHA256SUMS) | tee output/reference-integrity.log
           python3 scripts/selftest.py | tee output/selftest.log
           bash scripts/source-selftest.sh | tee output/source-selftest.log
           bash scripts/kconfig-selftest.sh | tee output/kconfig-selftest.log
           bash scripts/kernel-tree-selftest.sh | tee output/kernel-tree-selftest.log
-      - name: Discover or compile
+          python3 scripts/v05-selftest.py | tee output/v05-selftest.log
+          bash scripts/cache-selftest.sh | tee output/cache-selftest.log
+      - name: Install build dependencies
+        run: |
+          set -o pipefail
+          df -h > output/disk-before.txt
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost
+          sudo apt-get clean
+          bash scripts/install-deps.sh 2>&1 | tee output/deps.log
+          df -h > output/disk-after.txt
+      - name: Compute exact cache key
+        id: key
+        if: inputs.mode != 'discover'
+        env:
+          INPUT_HASH: ${{ hashFiles('reference/**', 'scripts/*.py', 'scripts/*.sh', 'build.sh', '.github/workflows/build.yml') }}
+        run: |
+          [[ "$CACHE_EPOCH" =~ ^[A-Za-z0-9._-]{1,32}$ ]]
+          [[ -n "$INPUT_HASH" ]]
+          # Kbuild and OpenWrt stamps use absolute paths; keep cache scoped to them.
+          platform_hash=$(printf '%s\n' "$GITHUB_WORKSPACE/work/src" "${ImageOS:-unknown}" "${ImageVersion:-unknown}" "$(uname -m)" | sha256sum | cut -d' ' -f1)
+          key="awg31-v05-${RUNNER_OS}-${RUNNER_ARCH}-${CACHE_EPOCH}-${platform_hash}-${INPUT_HASH}"
+          printf 'key=%s\n' "$key" >> "$GITHUB_OUTPUT"
+          printf '%s\n' "$key" > output/cache-key.txt
+      - name: Restore prepared OpenWrt environment
+        id: prepared_cache
+        if: inputs.mode != 'discover'
+        uses: actions/cache/restore@v4
+        continue-on-error: true
+        with:
+          path: work/src
+          key: ${{ steps.key.outputs.key }}
+      - name: Reject partial cache match
+        if: inputs.mode != 'discover' && steps.prepared_cache.outputs.cache-hit != 'true'
+        run: |
+          # No restore-keys; reject any implicit prefix match as well.
+          if [[ -e work/src ]]; then rm -rf -- work/src; fi
+      - name: Discover or prepare original kernel
+        env:
+          CACHE_HIT: ${{ steps.prepared_cache.outputs.cache-hit }}
+          PHASE: prepare
+        run: bash build.sh
+      - name: Save prepared kernel before external module compilation
+        if: inputs.mode != 'discover' && steps.prepared_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        continue-on-error: true
+        with:
+          path: work/src
+          key: ${{ steps.key.outputs.key }}
+      - name: Compile and audit original AWG 2.0 baseline
+        if: inputs.mode != 'discover'
+        env:
+          PHASE: baseline
+        run: bash build.sh
+      - name: Compile candidate AWG 3.1 packages and audit
+        if: inputs.mode == 'build'
+        env:
+          PHASE: candidate
         run: bash build.sh
       - name: Save diagnostic files even on failure
         if: always()

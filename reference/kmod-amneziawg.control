@@ -1,0 +1,10 @@
+Package: kmod-amneziawg
+Version: 6.6.95.1.0.20251005-r1
+Depends: kernel (=6.6.95~3ca4b8cb2fcc3a2027e8496143a86cab-r1), kmod-udptunnel4, kmod-udptunnel6, kmod-crypto-lib-chacha20poly1305, kmod-crypto-lib-curve25519
+Source: feeds/awgopenwrt/kmod-amneziawg
+SourceName: kmod-amneziawg
+Section: kernel
+SourceDateEpoch: 1759599954
+Architecture: aarch64_cortex-a53
+Installed-Size: 122880
+Description:  AmneziaWG VPN Kernel Module

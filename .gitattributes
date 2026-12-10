@@ -5,3 +5,7 @@
 *.config text eol=lf
 *.json text eol=lf
 *.txt text eol=lf
+*.feeds text eol=lf
+*.control text eol=lf
+*.version text eol=lf
+*SHA256SUMS text eol=lf

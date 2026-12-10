@@ -1,0 +1,6 @@
+src-git packages https://github.com/immortalwrt/packages.git^3c98d8d1b10d5a3ec6c76d39b14f310bf85fa9eb
+src-git luci https://github.com/immortalwrt/luci.git^7953f33a45e6ed10f60ed6b02614ed64ee90ffdb
+src-git routing https://github.com/openwrt/routing.git^3eb59e9471858c83891979793f1dd29cca156919
+src-git telephony https://github.com/openwrt/telephony.git^2a4541d46199ac96fac214d02c908402831c4dc6
+src-git qmodem https://github.com/FUjr/QModem.git^be8fba2afaaca69711dcebe24c9dab242a84647b
+src-git awgopenwrt https://github.com/Slava-Shchipunov/awg-openwrt.git^c3264c3a99d50b04f9a0776f2cd911e46646d935

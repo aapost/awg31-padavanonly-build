@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import hashlib, json, pathlib, re, subprocess, sys, tarfile, io, tempfile
+from elfcheck import fingerprint, compare_fingerprints
 
 def run(*a): return subprocess.check_output(a,text=True)
 def config(p):
@@ -18,7 +19,7 @@ def module(p):
  m=re.search(r'\.gnu\.linkonce\.this_module\s+\S+\s+\S+\s+\S+\s+([0-9a-f]+)',sec)
  if not m: raise ValueError(f'No this_module in {p}')
  imports=sorted({x.split()[7] for x in syms.splitlines() if len(x.split())>=8 and x.split()[6]=='UND'})
- return {'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'size':p.stat().st_size,'aarch64':bool(re.search(r'Machine:\s*AArch64',h) and re.search(r'Class:\s*ELF64',h) and re.search(r'Type:\s*REL',h)),'this_module_size':int(m.group(1),16),'vermagic':field('vermagic'),'name':field('name'),'depends':sorted(filter(None,field('depends').split(','))),'imports':imports}
+ return {'sha256':hashlib.sha256(p.read_bytes()).hexdigest(),'size':p.stat().st_size,'aarch64':bool(re.search(r'Machine:\s*AArch64',h) and re.search(r'Class:\s*ELF64',h) and re.search(r'Type:\s*REL',h)),'this_module_size':int(m.group(1),16),'vermagic':field('vermagic'),'name':field('name'),'depends':sorted(filter(None,field('depends').split(','))),'imports':imports,'fingerprint':fingerprint(p)}
 
 def archive_members(blob):
  if blob.startswith(b'!<arch>\n'):
@@ -47,37 +48,57 @@ def ipk(p):
 def compare(mod, original, live, exports):
  return {'module':mod,'vermagic_match':mod['vermagic']==original['vermagic'],'this_module_match':mod['this_module_size']==original['this_module_size'],'depends_match':sorted(original['depends'])==mod['depends'],'imports_added':sorted(set(mod['imports'])-set(original['imports'])),'imports_removed':sorted(set(original['imports'])-set(mod['imports'])),'imports_absent_live':sorted(set(mod['imports'])-live),'imports_absent_exports':sorted(set(mod['imports'])-exports),'hash_match':mod['sha256']==original['sha256']}
 
+def dependency_abi(pkg):
+ m=re.search(r'\bkernel\s*\(\s*=\s*([^\s)]+)\s*\)',pkg.get('Depends',''))
+ return m.group(1) if m else None
+
+def mod_pass(x):
+ return bool(x['module']['aarch64'] and x['vermagic_match'] and x['this_module_match'] and x['depends_match'] and not x['imports_absent_live'] and not x['imports_absent_exports'])
+
+def control_pass(x):
+ return bool(mod_pass(x) and not x['imports_added'] and not x['imports_removed'] and x['elf_comparison']['match'])
+
+def path_match(pkg):
+ return [x.removeprefix('./').lstrip('/') for x in pkg.get('files',[]) if x.endswith('/amneziawg.ko')]==['lib/modules/6.6.95/amneziawg.ko']
+
 def main():
  mode, ref, kernel, out = sys.argv[1:5]; ref,kernel,out=map(pathlib.Path,(ref,kernel,out)); target=json.loads((ref/'target.json').read_text()); live=set((ref/'runtime-symbol-names.txt').read_text().splitlines()); exports={x.split()[1] for x in (kernel/'Module.symvers').read_text().splitlines() if len(x.split())>=2}
- # CONFIG_KALLSYMS_ALL is off: some known imports (especially data) are not listed.
  live |= set().union(*(set(m['imports']) for m in target['modules'].values()))
  orig=config(ref/'kernel.config'); built=config(kernel/'.config'); keys=sorted(orig.keys()|built.keys()); diff={k:[orig.get(k),built.get(k)] for k in keys if orig.get(k,'n')!=built.get(k,'n')}
- # Report every difference; exclude only metadata values from the conservative gate.
  metadata={'CONFIG_CC_VERSION_TEXT','CONFIG_BUILD_SALT','CONFIG_PAHOLE_VERSION'}
  meaningful={k:v for k,v in diff.items() if k not in metadata}
  abi=(kernel/'.vermagic').read_text().strip(); abi_match=abi==target['kernel_package'].split('~')[1].rsplit('-r',1)[0]
- wg=compare(module(kernel/'drivers/net/wireguard/wireguard.ko'),target['modules']['wireguard'],live,exports)
- report={'target_abi':target['kernel_package'],'built_abi_hash':abi,'abi_match':abi_match,'config_differences':diff,'nonmetadata_config_differences':meaningful,'wireguard':wg,'runtime_symbol_warning':'Runtime evidence = kallsyms names plus imports of the two already-loaded original modules (KALLSYMS_ALL is off). This is not proof of export visibility or ABI; Module.symvers is only for the rebuilt kernel.'}
- def mod_pass(x): return x['module']['aarch64'] and x['vermagic_match'] and x['this_module_match'] and x['depends_match'] and not x['imports_absent_live'] and not x['imports_absent_exports']
+ def control(p,name):
+  original=target['modules'][name]; m=module(p); result=compare(m,original,live,exports)
+  result['elf_comparison']=compare_fingerprints(m['fingerprint'],original['fingerprint'])
+  return result
+ wg=control(kernel/'drivers/net/wireguard/wireguard.ko','wireguard')
+ report={'target_abi':target['kernel_package'],'built_abi_hash':abi,'abi_match':abi_match,'config_differences':diff,'nonmetadata_config_differences':meaningful,'wireguard':wg,'runtime_symbol_warning':'Runtime evidence = kallsyms names plus known imports. Not proof of export visibility or ABI; Module.symvers belongs to the rebuilt kernel. ELF comparison covers allocated sections except build-id, plus their normalized relocations, not every kernel structure.','baseline_available':False,'prepare_control_gate':False,'prepare_gate':False,'static_gate':False}
+ baseline=out/'baseline-amneziawg.ko'; baseline_control=out/'baseline-amneziawg.control.json'
+ if baseline.is_file() and baseline_control.is_file():
+  old=control(baseline,'amneziawg'); ctrl=json.loads(baseline_control.read_text())
+  report.update(baseline_available=True,baseline_awg=old,baseline_package=ctrl,baseline_kernel_dependency=dependency_abi(ctrl),baseline_path_match=path_match(ctrl))
+  report['baseline_version_match']=ctrl.get('Version')==target['reference_awg_package']
+  report['baseline_abi_match']=dependency_abi(ctrl)==target['kernel_package']
+  report['prepare_control_gate']=bool(not meaningful and control_pass(wg) and control_pass(old) and report['baseline_version_match'] and report['baseline_path_match'] and ctrl.get('Architecture')==target['architecture'] and old['module']['name']=='amneziawg' and wg['module']['name']=='wireguard')
+  report['prepare_gate']=bool(report['prepare_control_gate'] and abi_match and report['baseline_abi_match'])
+ (out/'audit.json').write_text(json.dumps(report,indent=2)+'\n')
  if mode=='build':
-  old=compare(module(out/'baseline-amneziawg.ko'),target['modules']['amneziawg'],live,exports)
-  report['baseline_awg']=old; report['packages']={}
-  for p in sorted((out/'candidate-ipk').glob('*.ipk')): report['packages'][p.name]=ipk(p)
+  report['packages']={p.name:ipk(p) for p in sorted((out/'candidate-ipk').glob('*.ipk'))}
   pkgs={v['Package']:v for v in report['packages'].values()}; required={'kmod-amneziawg','amneziawg-tools','luci-proto-amneziawg'}
-  if not required<=pkgs.keys(): raise ValueError('Missing candidate IPKs')
+  if len(pkgs)!=len(report['packages']) or not required<=pkgs.keys(): raise ValueError('Missing or duplicated candidate IPKs')
   new=pkgs['kmod-amneziawg']; n=compare(new['module'],target['modules']['amneziawg'],live,exports); report['new_awg']=n
   expected={'kmod-amneziawg':'6.6.95.3.1.20261113.02-r1','amneziawg-tools':'3.1.20260812-r1','luci-proto-amneziawg':'3.1.1-r2'}
   versions=all(pkgs[k]['Version']==v for k,v in expected.items()); report['versions_match']=versions
-  kernel_dep=re.search(r'\bkernel\s*\(\s*=\s*([^\s)]+)\s*\)',new.get('Depends',''))
-  report['ipk_kernel_dependency']=kernel_dep.group(1) if kernel_dep else None
-  report['ipk_target_dependency_match']=bool(kernel_dep and kernel_dep.group(1)==target['kernel_package'])
-  # Name-level dependency review, not a version solver. Do not ignore unresolved alternatives.
+  report['ipk_kernel_dependency']=dependency_abi(new)
+  report['ipk_target_dependency_match']=dependency_abi(new)==target['kernel_package']
+  report['ipk_module_path_match']=path_match(new)
+  report['ipk_tools_path_match']=any(x.removeprefix('./').lstrip('/')=='usr/bin/awg' for x in pkgs['amneziawg-tools']['files'])
   installed=dict(x.split(' - ',1) for x in (ref/'installed-packages.txt').read_text().splitlines()); known=set(installed)|set(pkgs)
   missing={k:[d.strip() for d in v.get('Depends','').split(',') if d.strip() and not any(re.split(r'\s*\(',a.strip())[0] in known for a in d.split('|'))] for k,v in pkgs.items()}
   report['missing_dependency_names']=missing
-  report['static_gate']=bool(abi_match and not meaningful and mod_pass(wg) and not wg['imports_added'] and not wg['imports_removed'] and mod_pass(old) and not old['imports_added'] and not old['imports_removed'] and mod_pass(n) and versions and report['ipk_target_dependency_match'] and not any(missing.values()) and all(v.get('Architecture') in ('all',target['architecture']) for v in pkgs.values()))
- else: report['static_gate']=False
- (out/'audit.json').write_text(json.dumps(report,indent=2)+'\n'); print('ABI match:',abi_match,'config differences:',len(meaningful),'static gate:',report['static_gate'])
- # Even a passing gate is not proof of compatibility; all IPKs require human review.
+  report['dependency_warning']='Non-kernel dependencies checked by name only, not by version or virtual provides; review before install.'
+  report['static_gate']=bool(report['prepare_gate'] and mod_pass(n) and n['module']['name']=='amneziawg' and versions and report['ipk_target_dependency_match'] and report['ipk_module_path_match'] and report['ipk_tools_path_match'] and not any(missing.values()) and all(v.get('Architecture') in ('all',target['architecture']) for v in pkgs.values()))
+ (out/'audit.json').write_text(json.dumps(report,indent=2)+'\n'); print('ABI match:',abi_match,'config differences:',len(meaningful),'control gate:',report['prepare_control_gate'],'prepare gate:',report['prepare_gate'],'static gate:',report['static_gate'])
  if mode=='build' and not report['static_gate']: sys.exit(3)
 if __name__=='__main__': main()
