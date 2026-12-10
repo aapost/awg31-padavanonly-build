@@ -1,6 +1,7 @@
 #!/usr/bin/env perl
 # Keep the original metadata generator for every command. Filter only the two
-# tautological Kconfig selects observed in the v0.5 discover log.
+# tautological Kconfig selects and self-referencing select conditions.
+# A select already applies max(target, source) to a tristate target.
 use strict;
 use warnings;
 use FindBin qw($Bin);
@@ -23,6 +24,18 @@ while (my $line = <$pipe>) {
             close $log or die "close Kconfig log: $!";
         }
         next;
+    }
+    # Exact expressions from v0.5.1 generated Kconfig. The condition
+    # target < source is redundant and creates a recursive dependency.
+    if ($symbol =~ /^PACKAGE_(?:luci-app-modem|qmodem)$/ &&
+        $line =~ /^(\s*select\s+)(PACKAGE_(?:ndisc6|rdisc6))\s+if\s+\2\s*<\s*\Q$symbol\E[ \t]*(\r?\n)?$/) {
+        my $replacement = "$1$2" . ($3 // '');
+        if (defined $ENV{AWG_KCONFIG_FIX_LOG}) {
+            open my $log, '>>', $ENV{AWG_KCONFIG_FIX_LOG} or die "open Kconfig log: $!";
+            print {$log} "Simplified conditional select in $symbol: $line";
+            close $log or die "close Kconfig log: $!";
+        }
+        $line = $replacement;
     }
     print $line or die "write metadata: $!";
 }

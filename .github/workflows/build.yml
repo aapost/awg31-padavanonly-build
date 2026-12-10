@@ -1,4 +1,4 @@
-name: AWG 3.1 - GL-MT6000 kernel 6.6.95 v0.5.1
+name: AWG 3.1 - GL-MT6000 kernel 6.6.95 v0.5.2
 on:
   workflow_dispatch:
     inputs:
@@ -18,7 +18,7 @@ on:
 permissions:
   contents: read
 concurrency:
-  group: awg31-v051-${{ github.ref }}
+  group: awg31-v052-${{ github.ref }}
   cancel-in-progress: false
 jobs:
   awg:
@@ -64,7 +64,7 @@ jobs:
           [[ -n "$INPUT_HASH" ]]
           # Kbuild and OpenWrt stamps use absolute paths; keep cache scoped to them.
           platform_hash=$(printf '%s\n' "$GITHUB_WORKSPACE/work/src" "${ImageOS:-unknown}" "${ImageVersion:-unknown}" "$(uname -m)" | sha256sum | cut -d' ' -f1)
-          key="awg31-v051-${RUNNER_OS}-${RUNNER_ARCH}-${CACHE_EPOCH}-${platform_hash}-${INPUT_HASH}"
+          key="awg31-v052-${RUNNER_OS}-${RUNNER_ARCH}-${CACHE_EPOCH}-${platform_hash}-${INPUT_HASH}"
           printf 'key=%s\n' "$key" >> "$GITHUB_OUTPUT"
           printf '%s\n' "$key" > output/cache-key.txt
       - name: Restore prepared OpenWrt environment

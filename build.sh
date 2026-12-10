@@ -126,7 +126,7 @@ if [[ $PHASE == prepare ]]; then
   ./scripts/feeds update -a -i
   ./scripts/feeds install -a
   check_original_recipe
-  # Preserve original metadata script; only filter tautological Kconfig selects.
+  # Preserve original metadata script; simplify only known recursive selects.
   [[ -f scripts/package-metadata.pl && ! -e scripts/package-metadata.awg-original.pl ]]
   cp -p scripts/package-metadata.pl scripts/package-metadata.awg-original.pl
   install -m 755 "$HERE/scripts/kconfig-selfselect.pl" scripts/package-metadata.pl
